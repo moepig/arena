@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/service/ec2"
 	awsecs "github.com/aws/aws-sdk-go-v2/service/ecs"
 	"github.com/aws/aws-sdk-go-v2/service/sqs"
 	"google.golang.org/protobuf/encoding/protojson"
@@ -36,8 +37,36 @@ func templateJSON(t *testing.T, image string) string {
 	return string(b)
 }
 
+// Floci validates the awsvpc configuration before starting a task.
+func taskNetwork(t *testing.T, cluster string) (string, string) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	client := ec2.NewFromConfig(awsCfg(t), func(o *ec2.Options) {
+		o.BaseEndpoint = aws.String(flociEndpoint)
+	})
+	vpc, err := client.CreateVpc(ctx, &ec2.CreateVpcInput{CidrBlock: aws.String("10.0.0.0/16")})
+	if err != nil {
+		t.Fatalf("create task VPC: %v", err)
+	}
+	subnet, err := client.CreateSubnet(ctx, &ec2.CreateSubnetInput{
+		VpcId: vpc.Vpc.VpcId, CidrBlock: aws.String("10.0.1.0/24"),
+	})
+	if err != nil {
+		t.Fatalf("create task subnet: %v", err)
+	}
+	group, err := client.CreateSecurityGroup(ctx, &ec2.CreateSecurityGroupInput{
+		VpcId: vpc.Vpc.VpcId, GroupName: aws.String(cluster), Description: aws.String("Integration test tasks"),
+	})
+	if err != nil {
+		t.Fatalf("create task security group: %v", err)
+	}
+	return aws.ToString(subnet.Subnet.SubnetId), aws.ToString(group.GroupId)
+}
+
 func newLauncher(t *testing.T, cluster string) *ecs.Launcher {
 	t.Helper()
+	subnet, group := taskNetwork(t, cluster)
 	client := ecsClient(t)
 	if _, err := client.CreateCluster(context.Background(), &awsecs.CreateClusterInput{
 		ClusterName: aws.String(cluster),
@@ -46,8 +75,8 @@ func newLauncher(t *testing.T, cluster string) *ecs.Launcher {
 	}
 	return ecs.NewLauncher(client, ecs.Config{
 		Cluster:        cluster,
-		Subnets:        []string{"subnet-12345"},
-		SecurityGroups: []string{"sg-12345"},
+		Subnets:        []string{subnet},
+		SecurityGroups: []string{group},
 		// floci's ECS runs real containers, so both images must be pullable.
 		ExecutionRoleARN:  "arn:aws:iam::000000000000:role/arena-exec",
 		TaskRoleARN:       "arn:aws:iam::000000000000:role/arena-gs",
