@@ -29,5 +29,7 @@ $ make test-integration
 
 文書の索引と推奨する参照順序は、[docs/README.md](docs/README.md) を参照。
 
+PR と main への push で実行する検査は [GitHub Actions の構成](docs/ci/README.md) を参照。
+
 > [!IMPORTANT]
 > `samples/terraform` は AWS リソースの構成例であり、そのままデプロイできる完成済みモジュールではない。本番導入前に必要な補完事項は、[docs/arena/aws-resources.md](docs/arena/aws-resources.md) を参照。

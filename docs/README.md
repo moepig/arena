@@ -32,3 +32,5 @@ AWS リソースとの対応と Terraform サンプルの範囲は、[arena/aws-
 変更手順は、[development/workflow.md](development/workflow.md) を参照。
 
 テストの分類と実行方法は、[development/testing.md](development/testing.md) を参照。
+
+PR と main への push で実行するビルドとテストは [GitHub Actions の構成](ci/README.md) を参照。
