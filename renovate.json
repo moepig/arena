@@ -106,6 +106,16 @@
     {
       "automerge": true,
       "matchDatasources": [
+        "docker"
+      ],
+      "matchUpdateTypes": [
+        "patch",
+        "digest"
+      ]
+    },
+    {
+      "automerge": true,
+      "matchDatasources": [
         "golang-version",
         "dotnet-version"
       ],
