@@ -23,6 +23,8 @@ import (
 	"github.com/moepig/arena/internal/store"
 )
 
+const busyboxImage = "busybox:1.37.0@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec"
+
 func templateJSON(t *testing.T, image string) string {
 	t.Helper()
 	b, err := protojson.Marshal(&arenav1.GameServerTemplate{
@@ -49,18 +51,39 @@ func taskNetwork(t *testing.T, cluster string) (string, string) {
 	if err != nil {
 		t.Fatalf("create task VPC: %v", err)
 	}
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		if _, err := client.DeleteVpc(ctx, &ec2.DeleteVpcInput{VpcId: vpc.Vpc.VpcId}); err != nil {
+			t.Errorf("delete task VPC: %v", err)
+		}
+	})
 	subnet, err := client.CreateSubnet(ctx, &ec2.CreateSubnetInput{
 		VpcId: vpc.Vpc.VpcId, CidrBlock: aws.String("10.0.1.0/24"),
 	})
 	if err != nil {
 		t.Fatalf("create task subnet: %v", err)
 	}
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		if _, err := client.DeleteSubnet(ctx, &ec2.DeleteSubnetInput{SubnetId: subnet.Subnet.SubnetId}); err != nil {
+			t.Errorf("delete task subnet: %v", err)
+		}
+	})
 	group, err := client.CreateSecurityGroup(ctx, &ec2.CreateSecurityGroupInput{
 		VpcId: vpc.Vpc.VpcId, GroupName: aws.String(cluster), Description: aws.String("Integration test tasks"),
 	})
 	if err != nil {
 		t.Fatalf("create task security group: %v", err)
 	}
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		if _, err := client.DeleteSecurityGroup(ctx, &ec2.DeleteSecurityGroupInput{GroupId: group.GroupId}); err != nil {
+			t.Errorf("delete task security group: %v", err)
+		}
+	})
 	return aws.ToString(subnet.Subnet.SubnetId), aws.ToString(group.GroupId)
 }
 
@@ -73,6 +96,23 @@ func newLauncher(t *testing.T, cluster string) *ecs.Launcher {
 	}); err != nil {
 		t.Fatalf("create cluster: %v", err)
 	}
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		tasks, err := client.ListTasks(ctx, &awsecs.ListTasksInput{Cluster: aws.String(cluster)})
+		if err != nil {
+			t.Errorf("list tasks for cleanup: %v", err)
+			return
+		}
+		for _, task := range tasks.TaskArns {
+			if _, err := client.StopTask(ctx, &awsecs.StopTaskInput{Cluster: aws.String(cluster), Task: aws.String(task)}); err != nil {
+				t.Errorf("stop task: %v", err)
+			}
+		}
+		if _, err := client.DeleteCluster(ctx, &awsecs.DeleteClusterInput{Cluster: aws.String(cluster)}); err != nil {
+			t.Errorf("delete cluster: %v", err)
+		}
+	})
 	return ecs.NewLauncher(client, ecs.Config{
 		Cluster:        cluster,
 		Subnets:        []string{subnet},
@@ -80,7 +120,7 @@ func newLauncher(t *testing.T, cluster string) *ecs.Launcher {
 		// floci's ECS runs real containers, so both images must be pullable.
 		ExecutionRoleARN:  "arn:aws:iam::000000000000:role/arena-exec",
 		TaskRoleARN:       "arn:aws:iam::000000000000:role/arena-gs",
-		SidecarImage:      "busybox:latest",
+		SidecarImage:      busyboxImage,
 		GatewayEndpoint:   "http://arena-api:8080",
 		LogGroup:          "",
 		Region:            "us-east-1",
@@ -117,7 +157,7 @@ func TestLauncherAndVerifierAgainstECS(t *testing.T) {
 	launcher := newLauncher(t, "arena-it-launcher")
 	fleet := &store.Fleet{
 		ID: "f-launch", Namespace: "default", Name: "launch",
-		SpecHash: "hash1", TemplateJSON: templateJSON(t, "busybox:latest"),
+		SpecHash: "hash1", TemplateJSON: templateJSON(t, busyboxImage),
 	}
 
 	taskARN, err := launcher.Launch(context.Background(), fleet, "gs-launch-1")
@@ -211,7 +251,7 @@ func TestControllerLoopEndToEnd(t *testing.T) {
 	if err := st.CreateFleet(ctx, store.Fleet{
 		ID: fleetID, Namespace: "default", Name: "e2e",
 		Replicas: 1, Version: 1,
-		SpecHash: "e2e-hash", TemplateJSON: templateJSON(t, "busybox:latest"),
+		SpecHash: "e2e-hash", TemplateJSON: templateJSON(t, busyboxImage),
 	}); err != nil {
 		t.Fatal(err)
 	}

@@ -19,10 +19,11 @@ jobs:
         with:
           go-version-file: go.mod
       - run: make build
-      - name: Run tests
+      - run: go vet ./...
+      - name: Run tests with race detection
         shell: bash
         run: |
-          go test -v ./... | tee "$RUNNER_TEMP/tests.log"
+          go test -race -v ./... | tee "$RUNNER_TEMP/tests.log"
           grep -q '^--- PASS:' "$RUNNER_TEMP/tests.log"
       - name: Integration tests
         shell: bash
