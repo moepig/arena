@@ -170,7 +170,7 @@ func TestAgonesRESTWatchStreams(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer res.Body.Close()
+	defer func() { _ = res.Body.Close() }()
 
 	go sc.setState(&arenav1.GameServer{Id: "gs-1", State: arenav1.GameServer_STATE_ALLOCATED})
 

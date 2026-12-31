@@ -11,7 +11,7 @@ func TestSortKeyOrdering(t *testing.T) {
 	// created_at within one state (zero padding).
 	older := SortKey(StateReady, 1700000000)
 	newer := SortKey(StateReady, 1700000001)
-	if !(older < newer) {
+	if older >= newer {
 		t.Errorf("SortKey ordering broken: %q >= %q", older, newer)
 	}
 	if got, want := SortKey(StateReady, 1700000000), "Ready#0001700000000"; got != want {

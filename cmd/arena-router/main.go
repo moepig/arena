@@ -8,12 +8,10 @@ package main
 
 import (
 	"context"
-	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"flag"
 	"log/slog"
-	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -21,10 +19,8 @@ import (
 	"strings"
 	"syscall"
 
-	"golang.org/x/net/http2"
-	"golang.org/x/net/http2/h2c"
-
 	"github.com/moepig/arena/gen/arena/v1/arenav1connect"
+	"github.com/moepig/arena/internal/h2cprotocol"
 	"github.com/moepig/arena/internal/router"
 )
 
@@ -68,8 +64,9 @@ func run(addr, configPath string, log *slog.Logger) error {
 	mux.Handle(arenav1connect.NewAllocationServiceHandler(&router.Handler{Router: rt}))
 
 	srv := &http.Server{
-		Addr:    addr,
-		Handler: h2c.NewHandler(mux, &http2.Server{}),
+		Addr:      addr,
+		Handler:   mux,
+		Protocols: h2cprotocol.Server(),
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
@@ -132,12 +129,6 @@ func httpClientFor(url string) *http.Client {
 		return http.DefaultClient
 	}
 	return &http.Client{
-		Transport: &http2.Transport{
-			AllowHTTP: true,
-			DialTLSContext: func(ctx context.Context, network, addr string, _ *tls.Config) (net.Conn, error) {
-				var d net.Dialer
-				return d.DialContext(ctx, network, addr)
-			},
-		},
+		Transport: &http.Transport{Protocols: h2cprotocol.Client()},
 	}
 }

@@ -30,7 +30,7 @@ func DiscoverTaskARN(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("task metadata: %w", err)
 	}
-	defer res.Body.Close()
+	defer func() { _ = res.Body.Close() }()
 	if res.StatusCode != http.StatusOK {
 		return "", fmt.Errorf("task metadata: status %d", res.StatusCode)
 	}

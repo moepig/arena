@@ -132,8 +132,8 @@ func (s *Sidecar) session(ctx context.Context) error {
 	defer cancel()
 
 	stream := s.client.Session(ctx)
-	defer stream.CloseResponse()
-	defer stream.CloseRequest()
+	defer func() { _ = stream.CloseResponse() }()
+	defer func() { _ = stream.CloseRequest() }()
 
 	// Hello: identity only. The gateway answers with the current state from
 	// DynamoDB, which is how a missed allocation push is recovered.

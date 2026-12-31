@@ -66,10 +66,14 @@ func (p *PromExporter) ServeHTTP(w http.ResponseWriter, _ *http.Request) {
 	seen := map[string]bool{}
 	for _, s := range samples {
 		if !seen[s.name] {
-			fmt.Fprintf(w, "# TYPE %s gauge\n", s.name)
+			if _, err := fmt.Fprintf(w, "# TYPE %s gauge\n", s.name); err != nil {
+				return
+			}
 			seen[s.name] = true
 		}
-		fmt.Fprintf(w, "%s%s %g\n", s.name, s.labels, s.value)
+		if _, err := fmt.Fprintf(w, "%s%s %g\n", s.name, s.labels, s.value); err != nil {
+			return
+		}
 	}
 }
 

@@ -14,7 +14,7 @@ func newTestPool(t *testing.T) (*Pool, *miniredis.Miniredis) {
 	t.Helper()
 	mr := miniredis.RunT(t)
 	rdb := redis.NewClient(&redis.Options{Addr: mr.Addr()})
-	t.Cleanup(func() { rdb.Close() })
+	t.Cleanup(func() { _ = rdb.Close() })
 	p := New(rdb)
 	if err := p.Sync(context.Background()); err != nil {
 		t.Fatal(err)

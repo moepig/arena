@@ -8,12 +8,11 @@ import (
 	"testing"
 
 	"connectrpc.com/connect"
-	"golang.org/x/net/http2"
-	"golang.org/x/net/http2/h2c"
 	"google.golang.org/protobuf/types/known/emptypb"
 
 	arenav1 "github.com/moepig/arena/gen/arena/v1"
 	"github.com/moepig/arena/gen/arena/v1/arenav1connect"
+	"github.com/moepig/arena/internal/h2cprotocol"
 )
 
 // fakeSDK records calls and serves canned state.
@@ -71,8 +70,11 @@ func startFake(t *testing.T) (*fakeSDK, *Client) {
 	fs := &fakeSDK{}
 	mux := http.NewServeMux()
 	mux.Handle(arenav1connect.NewSDKHandler(fs))
-	srv := httptest.NewServer(h2c.NewHandler(mux, &http2.Server{}))
+	srv := httptest.NewUnstartedServer(mux)
+	srv.Config.Protocols = h2cprotocol.Server()
+	srv.Start()
 	t.Cleanup(srv.Close)
+	t.Cleanup(srv.CloseClientConnections)
 	return fs, NewForAddress(srv.URL)
 }
 

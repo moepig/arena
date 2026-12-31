@@ -2,9 +2,7 @@ package sidecar
 
 import (
 	"context"
-	"crypto/tls"
 	"log/slog"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"sync"
@@ -12,8 +10,6 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
-	"golang.org/x/net/http2"
-	"golang.org/x/net/http2/h2c"
 	"google.golang.org/protobuf/types/known/durationpb"
 	"google.golang.org/protobuf/types/known/emptypb"
 
@@ -21,6 +17,7 @@ import (
 	"github.com/moepig/arena/gen/arena/gateway/v1/gatewayv1connect"
 	arenav1 "github.com/moepig/arena/gen/arena/v1"
 	"github.com/moepig/arena/gen/arena/v1/arenav1connect"
+	"github.com/moepig/arena/internal/h2cprotocol"
 )
 
 // fakeGateway records incoming sidecar messages and lets tests push state.
@@ -101,13 +98,7 @@ func (f *fakeGateway) pushState(gs *arenav1.GameServer) {
 
 func h2cClient() *http.Client {
 	return &http.Client{
-		Transport: &http2.Transport{
-			AllowHTTP: true,
-			DialTLSContext: func(ctx context.Context, network, addr string, _ *tls.Config) (net.Conn, error) {
-				var d net.Dialer
-				return d.DialContext(ctx, network, addr)
-			},
-		},
+		Transport: &http.Transport{Protocols: h2cprotocol.Client()},
 	}
 }
 
@@ -116,8 +107,11 @@ func startSidecar(t *testing.T, fg *fakeGateway, opts Options) (*Sidecar, contex
 	t.Helper()
 	mux := http.NewServeMux()
 	mux.Handle(gatewayv1connect.NewSDKGatewayHandler(fg))
-	srv := httptest.NewServer(h2c.NewHandler(mux, &http2.Server{}))
+	srv := httptest.NewUnstartedServer(mux)
+	srv.Config.Protocols = h2cprotocol.Server()
+	srv.Start()
 	t.Cleanup(srv.Close)
+	t.Cleanup(srv.CloseClientConnections)
 
 	if opts.GameServerID == "" {
 		opts.GameServerID = "gs-1"

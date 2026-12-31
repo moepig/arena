@@ -2,9 +2,7 @@ package gateway
 
 import (
 	"context"
-	"crypto/tls"
 	"fmt"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"sync"
@@ -13,8 +11,6 @@ import (
 
 	"github.com/alicebob/miniredis/v2"
 	"github.com/redis/go-redis/v9"
-	"golang.org/x/net/http2"
-	"golang.org/x/net/http2/h2c"
 
 	"connectrpc.com/connect"
 
@@ -22,6 +18,7 @@ import (
 	"github.com/moepig/arena/gen/arena/gateway/v1/gatewayv1connect"
 	arenav1 "github.com/moepig/arena/gen/arena/v1"
 	"github.com/moepig/arena/internal/convert"
+	"github.com/moepig/arena/internal/h2cprotocol"
 	"github.com/moepig/arena/internal/pool"
 	"github.com/moepig/arena/internal/store"
 )
@@ -112,16 +109,14 @@ func startGateway(t *testing.T, fs *fakeStore, pl *pool.Pool) gatewayv1connect.S
 	t.Helper()
 	mux := http.NewServeMux()
 	mux.Handle(gatewayv1connect.NewSDKGatewayHandler(New(fs, pl, nil, nil)))
-	srv := httptest.NewServer(h2c.NewHandler(mux, &http2.Server{}))
+	srv := httptest.NewUnstartedServer(mux)
+	srv.Config.Protocols = h2cprotocol.Server()
+	srv.Start()
 	t.Cleanup(srv.Close)
+	t.Cleanup(srv.CloseClientConnections)
 
 	client := &http.Client{
-		Transport: &http2.Transport{
-			AllowHTTP: true,
-			DialTLSContext: func(ctx context.Context, network, addr string, _ *tls.Config) (net.Conn, error) {
-				return (&net.Dialer{}).DialContext(ctx, network, addr)
-			},
-		},
+		Transport: &http.Transport{Protocols: h2cprotocol.Client()},
 	}
 	return gatewayv1connect.NewSDKGatewayClient(client, srv.URL, connect.WithGRPC())
 }
@@ -130,7 +125,7 @@ func newTestDeps(t *testing.T) (*fakeStore, *pool.Pool) {
 	t.Helper()
 	mr := miniredis.RunT(t)
 	rdb := redis.NewClient(&redis.Options{Addr: mr.Addr()})
-	t.Cleanup(func() { rdb.Close() })
+	t.Cleanup(func() { _ = rdb.Close() })
 	pl := pool.New(rdb)
 	if err := pl.Sync(context.Background()); err != nil {
 		t.Fatal(err)

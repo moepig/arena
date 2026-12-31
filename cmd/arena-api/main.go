@@ -18,8 +18,6 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	awsecs "github.com/aws/aws-sdk-go-v2/service/ecs"
 	"github.com/redis/go-redis/v9"
-	"golang.org/x/net/http2"
-	"golang.org/x/net/http2/h2c"
 
 	"connectrpc.com/connect"
 	"connectrpc.com/otelconnect"
@@ -31,6 +29,7 @@ import (
 	"github.com/moepig/arena/internal/convert"
 	"github.com/moepig/arena/internal/ecs"
 	"github.com/moepig/arena/internal/gateway"
+	"github.com/moepig/arena/internal/h2cprotocol"
 	"github.com/moepig/arena/internal/pool"
 	"github.com/moepig/arena/internal/store"
 	"github.com/moepig/arena/internal/telemetry"
@@ -80,7 +79,7 @@ func run(ctx context.Context, log *slog.Logger, cfg apiConfig) error {
 	st := store.New(dynamodb.NewFromConfig(awsCfg), store.Options{TablePrefix: tablePrefix})
 
 	rdb := redis.NewClient(&redis.Options{Addr: redisAddr})
-	defer rdb.Close()
+	defer func() { _ = rdb.Close() }()
 	pl := pool.New(rdb)
 	if err := pl.Sync(ctx); err != nil {
 		return err
@@ -151,8 +150,9 @@ func run(ctx context.Context, log *slog.Logger, cfg apiConfig) error {
 
 	// h2c so the sidecar gRPC streams work behind the ALB without local TLS.
 	srv := &http.Server{
-		Addr:    addr,
-		Handler: h2c.NewHandler(mux, &http2.Server{}),
+		Addr:      addr,
+		Handler:   mux,
+		Protocols: h2cprotocol.Server(),
 	}
 
 	go func() {

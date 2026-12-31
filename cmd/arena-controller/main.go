@@ -82,7 +82,7 @@ func run(ctx context.Context, log *slog.Logger, cfg config) error {
 	st := store.New(dynamodb.NewFromConfig(awsCfg), store.Options{TablePrefix: cfg.tablePrefix})
 
 	rdb := redis.NewClient(&redis.Options{Addr: cfg.redisAddr})
-	defer rdb.Close()
+	defer func() { _ = rdb.Close() }()
 	pl := pool.New(rdb)
 	if err := pl.Sync(ctx); err != nil {
 		return err

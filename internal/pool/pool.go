@@ -88,7 +88,7 @@ func (p *Pool) BumpEpoch(ctx context.Context) (int64, error) {
 // messages / reconnects).
 func (p *Pool) WatchEpoch(ctx context.Context, resync time.Duration) {
 	sub := p.rdb.Subscribe(ctx, epochChannel)
-	defer sub.Close()
+	defer func() { _ = sub.Close() }()
 	ch := sub.Channel()
 	ticker := time.NewTicker(resync)
 	defer ticker.Stop()

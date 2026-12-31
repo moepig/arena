@@ -147,7 +147,7 @@ func (v *STSVerifier) callSTS(ctx context.Context, presignedURL string) (string,
 	if err != nil {
 		return "", fmt.Errorf("call sts: %w", err)
 	}
-	defer res.Body.Close()
+	defer func() { _ = res.Body.Close() }()
 	body, err := io.ReadAll(io.LimitReader(res.Body, 64<<10))
 	if err != nil {
 		return "", fmt.Errorf("read sts response: %w", err)

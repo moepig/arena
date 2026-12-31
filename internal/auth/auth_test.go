@@ -12,11 +12,10 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
-	"golang.org/x/net/http2"
-	"golang.org/x/net/http2/h2c"
 
 	arenav1 "github.com/moepig/arena/gen/arena/v1"
 	"github.com/moepig/arena/gen/arena/v1/arenav1connect"
+	"github.com/moepig/arena/internal/h2cprotocol"
 )
 
 // presignedURL builds a syntactically valid presigned GetCallerIdentity URL.
@@ -77,7 +76,7 @@ func TestVerifyCallsSTSAndCaches(t *testing.T) {
 		if got := r.Header.Get(ServerIDHeader); got != "arena.example.com" {
 			t.Errorf("sts saw %s = %q", ServerIDHeader, got)
 		}
-		fmt.Fprint(w, `{"GetCallerIdentityResponse":{"GetCallerIdentityResult":{"Arn":"arn:aws:sts::123:assumed-role/matchmaker-prod/session"}}}`)
+		_, _ = fmt.Fprint(w, `{"GetCallerIdentityResponse":{"GetCallerIdentityResult":{"Arn":"arn:aws:sts::123:assumed-role/matchmaker-prod/session"}}}`)
 	}))
 	defer srv.Close()
 
@@ -213,7 +212,9 @@ func TestInterceptorEndToEnd(t *testing.T) {
 	mux := http.NewServeMux()
 	mux.Handle(arenav1connect.NewFleetServiceHandler(fixedFleet{},
 		connect.WithInterceptors(NewInterceptor(staticVerifier("arn:aws:iam::123:role/matchmaker-prod"), a, nil))))
-	srv := httptest.NewServer(h2c.NewHandler(mux, &http2.Server{}))
+	srv := httptest.NewUnstartedServer(mux)
+	srv.Config.Protocols = h2cprotocol.Server()
+	srv.Start()
 	defer srv.Close()
 
 	client := arenav1connect.NewFleetServiceClient(srv.Client(), srv.URL)

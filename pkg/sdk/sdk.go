@@ -2,19 +2,17 @@ package sdk
 
 import (
 	"context"
-	"crypto/tls"
 	"errors"
-	"net"
 	"net/http"
 	"os"
 	"strings"
 
 	"connectrpc.com/connect"
-	"golang.org/x/net/http2"
 	"google.golang.org/protobuf/types/known/emptypb"
 
 	arenav1 "github.com/moepig/arena/gen/arena/v1"
 	"github.com/moepig/arena/gen/arena/v1/arenav1connect"
+	"github.com/moepig/arena/internal/h2cprotocol"
 )
 
 // DefaultAddress is the sidecar's local SDK endpoint.
@@ -95,7 +93,7 @@ func (c *Client) WatchGameServer(ctx context.Context, fn func(*arenav1.GameServe
 	if err != nil {
 		return err
 	}
-	defer stream.Close()
+	defer func() { _ = stream.Close() }()
 	for stream.Receive() {
 		fn(stream.Msg())
 	}
@@ -113,12 +111,6 @@ func httpClientFor(addr string) *http.Client {
 		return http.DefaultClient
 	}
 	return &http.Client{
-		Transport: &http2.Transport{
-			AllowHTTP: true,
-			DialTLSContext: func(ctx context.Context, network, a string, _ *tls.Config) (net.Conn, error) {
-				var d net.Dialer
-				return d.DialContext(ctx, network, a)
-			},
-		},
+		Transport: &http.Transport{Protocols: h2cprotocol.Client()},
 	}
 }

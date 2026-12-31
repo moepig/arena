@@ -6,11 +6,9 @@ package main
 
 import (
 	"context"
-	"crypto/tls"
 	"errors"
 	"flag"
 	"log/slog"
-	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -18,13 +16,11 @@ import (
 	"syscall"
 	"time"
 
-	"golang.org/x/net/http2"
-	"golang.org/x/net/http2/h2c"
-
 	"github.com/moepig/arena/gen/agones/dev/sdk/beta/betaconnect"
 	"github.com/moepig/arena/gen/agones/dev/sdk/sdkconnect"
 	"github.com/moepig/arena/gen/arena/gateway/v1/gatewayv1connect"
 	"github.com/moepig/arena/gen/arena/v1/arenav1connect"
+	"github.com/moepig/arena/internal/h2cprotocol"
 	"github.com/moepig/arena/internal/sidecar"
 )
 
@@ -104,8 +100,9 @@ func run(ctx context.Context, cancel context.CancelFunc, log *slog.Logger, liste
 	mux.Handle(sdkconnect.NewSDKHandler(sidecar.NewAgonesServer(sc)))
 	mux.Handle(betaconnect.NewSDKHandler(sidecar.NewAgonesBetaServer(sc)))
 	srv := &http.Server{
-		Addr:    listen,
-		Handler: h2c.NewHandler(mux, &http2.Server{}),
+		Addr:      listen,
+		Handler:   mux,
+		Protocols: h2cprotocol.Server(),
 	}
 	restSrv := &http.Server{
 		Addr:    restListen,
@@ -145,12 +142,6 @@ func httpClientFor(url string) *http.Client {
 		return http.DefaultClient
 	}
 	return &http.Client{
-		Transport: &http2.Transport{
-			AllowHTTP: true,
-			DialTLSContext: func(ctx context.Context, network, addr string, _ *tls.Config) (net.Conn, error) {
-				var d net.Dialer
-				return d.DialContext(ctx, network, addr)
-			},
-		},
+		Transport: &http.Transport{Protocols: h2cprotocol.Client()},
 	}
 }
