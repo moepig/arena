@@ -176,3 +176,28 @@ func TestCronLastMatch(t *testing.T) {
 		t.Error("impossible schedule reported a match")
 	}
 }
+
+func FuzzBufferDesired(f *testing.F) {
+	for _, n := range []uint16{0, 1, 99, 100, 101, 65535} {
+		f.Add(n, uint8(33), uint8(0))
+	}
+	f.Add(uint16(1), uint8(0), uint8(2))
+	f.Fuzz(func(t *testing.T, n uint16, percent, size uint8) {
+		p := int32(percent % 101)
+		if size > 0 {
+			p = 0
+		}
+		got := bufferDesired(&arenav1.BufferPolicy{BufferSize: int32(size), BufferPercent: p}, int32(n))
+		extra := int64(size)
+		if p > 0 {
+			product := int64(n) * int64(p)
+			extra = product / 100
+			if product%100 != 0 || extra == 0 {
+				extra++
+			}
+		}
+		if int64(got) != int64(n)+extra {
+			t.Fatalf("allocated=%d percent=%d size=%d got=%d want=%d", n, p, size, got, int64(n)+extra)
+		}
+	})
+}
