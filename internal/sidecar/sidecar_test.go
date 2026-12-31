@@ -51,8 +51,12 @@ func (f *fakeGateway) Session(ctx context.Context, stream *connect.BidiStream[ga
 	}
 
 	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	go func() {
+	var sender sync.WaitGroup
+	defer func() {
+		cancel()
+		sender.Wait()
+	}()
+	sender.Go(func() {
 		for {
 			select {
 			case <-ctx.Done():
@@ -63,7 +67,7 @@ func (f *fakeGateway) Session(ctx context.Context, stream *connect.BidiStream[ga
 				}
 			}
 		}
-	}()
+	})
 	for {
 		msg, err := stream.Receive()
 		if err != nil {
