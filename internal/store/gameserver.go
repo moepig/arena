@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -49,8 +50,13 @@ func (s *Store) PutGameServer(ctx context.Context, gs GameServer) error {
 
 // GetGameServer fetches a GameServer by ID.
 func (s *Store) GetGameServer(ctx context.Context, gsID string) (*GameServer, error) {
+	return s.getGameServer(ctx, gsID, false)
+}
+
+func (s *Store) getGameServer(ctx context.Context, gsID string, consistent bool) (*GameServer, error) {
 	out, err := s.db.GetItem(ctx, &dynamodb.GetItemInput{
-		TableName: s.table(tableGameServers),
+		ConsistentRead: aws.Bool(consistent),
+		TableName:      s.table(tableGameServers),
 		Key: map[string]types.AttributeValue{
 			"gameserver_id": &types.AttributeValueMemberS{Value: gsID},
 		},
@@ -147,6 +153,41 @@ func (s *Store) TransitionState(ctx context.Context, gsID string, from, to State
 		return nil, fmt.Errorf("%w: state is %s, want %s", ErrConditionFailed, gs.State, from)
 	}
 
+	return s.commitTransition(ctx, gs, to, mutate)
+}
+
+// CanReturnPrimary permits legacy ownerless claims only on the first release.
+func (gs *GameServer) CanReturnPrimary(id string, first bool) bool {
+	if gs.PrimaryAllocationID == "" {
+		return first && gs.State == StateAllocated
+	}
+	return gs.State == StateAllocated && gs.PrimaryAllocationID == id
+}
+
+// ReturnPrimary also completes a retry after the release stamp succeeded but
+// the state write failed. Only the first release may return a legacy server
+// with no owner recorded. The version condition fences a concurrent reclaim.
+func (s *Store) ReturnPrimary(ctx context.Context, alloc Allocation, first bool) (*GameServer, error) {
+	for range 3 {
+		gs, err := s.getGameServer(ctx, alloc.GameServerID, true)
+		if err != nil {
+			return nil, err
+		}
+		if !gs.CanReturnPrimary(alloc.ID, first) {
+			return nil, ErrConditionFailed
+		}
+		updated, err := s.commitTransition(ctx, gs, StateReady, nil)
+		if !errors.Is(err, ErrConditionFailed) {
+			return updated, err
+		}
+		// A metadata update can also bump the version. Recheck ownership.
+	}
+	return nil, fmt.Errorf("concurrent updates while returning gameserver %s", alloc.GameServerID)
+}
+
+func (s *Store) commitTransition(ctx context.Context, gs *GameServer, to State, mutate func(*GameServer)) (*GameServer, error) {
+	from, gsID := gs.State, gs.ID
+	gs.PrimaryAllocationID = ""
 	expected := gs.Version
 	now := s.now()
 	gs.State = to
@@ -295,6 +336,7 @@ func (s *Store) claimGameServer(ctx context.Context, gsID string, from []State, 
 	observed := gs.State
 	now := s.now()
 	gs.State = StateAllocated
+	gs.PrimaryAllocationID = alloc.ID
 	gs.StateCreated = SortKey(StateAllocated, gs.CreatedAt)
 	gs.Version = expected + 1
 	gs.AllocatedAt = now.Unix()

@@ -41,8 +41,8 @@ type Store interface {
 	GetGameServer(ctx context.Context, gsID string) (*store.GameServer, error)
 	ClaimGameServer(ctx context.Context, gsID string, alloc store.Allocation, mutate func(*store.GameServer)) (*store.GameServer, error)
 	ListAllGameServersByFleet(ctx context.Context, fleetID string, state store.State) ([]store.GameServer, error)
-	TransitionState(ctx context.Context, gsID string, from, to store.State, mutate func(*store.GameServer)) (*store.GameServer, error)
-	ReleaseAllocation(ctx context.Context, allocID string) error
+	ReturnPrimary(ctx context.Context, alloc store.Allocation, first bool) (*store.GameServer, error)
+	ReleaseAllocation(ctx context.Context, allocID string) (bool, error)
 	// AddAllocation commits an additional Allocation record for a GameServer
 	// that stays Allocated (high-density reallocation).
 	AddAllocation(ctx context.Context, gsID string, alloc store.Allocation) (*store.Allocation, error)
@@ -721,11 +721,14 @@ func (a *Allocator) Release(ctx context.Context, allocID string) error {
 		return err
 	}
 
-	if err := a.store.ReleaseAllocation(ctx, allocID); err != nil {
+	first, err := a.store.ReleaseAllocation(ctx, allocID)
+	if err != nil {
 		return err
 	}
-	for _, name := range alloc.ReservedCounters {
-		_ = a.pool.ReleaseCounter(ctx, alloc.FleetID, name, alloc.GameServerID, 1)
+	if first {
+		for _, name := range alloc.ReservedCounters {
+			_ = a.pool.ReleaseCounter(ctx, alloc.FleetID, name, alloc.GameServerID, 1)
+		}
 	}
 	if alloc.Additional {
 		// High-density session end: the GameServer's
@@ -734,7 +737,7 @@ func (a *Allocator) Release(ctx context.Context, allocID string) error {
 		return nil
 	}
 
-	gs, err := a.store.TransitionState(ctx, alloc.GameServerID, store.StateAllocated, store.StateReady, nil)
+	gs, err := a.store.ReturnPrimary(ctx, *alloc, first)
 	if errors.Is(err, store.ErrConditionFailed) {
 		// Already moved (Unhealthy / Draining / re-released): nothing to pool.
 		return nil

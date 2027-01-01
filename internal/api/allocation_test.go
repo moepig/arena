@@ -84,6 +84,7 @@ func (f *fakeAllocStore) ClaimGameServer(_ context.Context, gsID string, alloc s
 		return nil, fmt.Errorf("%w: allocation exists", store.ErrConditionFailed)
 	}
 	gs.State = store.StateAllocated
+	gs.PrimaryAllocationID = alloc.ID
 	gs.AllocatedAt = 12345
 	gs.Version++
 	if mutate != nil {
@@ -124,11 +125,23 @@ func (f *fakeAllocStore) TransitionState(_ context.Context, gsID string, from, t
 	return &cp, nil
 }
 
-func (f *fakeAllocStore) ReleaseAllocation(_ context.Context, id string) error {
-	if a, ok := f.allocations[id]; ok {
-		a.ReleasedAt = 99999
+func (f *fakeAllocStore) ReturnPrimary(ctx context.Context, alloc store.Allocation, first bool) (*store.GameServer, error) {
+	gs := f.gameservers[alloc.GameServerID]
+	if gs == nil {
+		return nil, store.ErrNotFound
 	}
-	return nil
+	if !gs.CanReturnPrimary(alloc.ID, first) {
+		return nil, store.ErrConditionFailed
+	}
+	return f.TransitionState(ctx, gs.ID, store.StateAllocated, store.StateReady, func(gs *store.GameServer) { gs.PrimaryAllocationID = "" })
+}
+
+func (f *fakeAllocStore) ReleaseAllocation(_ context.Context, id string) (bool, error) {
+	if a, ok := f.allocations[id]; ok && a.ReleasedAt == 0 {
+		a.ReleasedAt = 99999
+		return true, nil
+	}
+	return false, nil
 }
 
 func (f *fakeAllocStore) AddAllocation(_ context.Context, gsID string, alloc store.Allocation) (*store.Allocation, error) {

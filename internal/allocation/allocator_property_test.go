@@ -53,11 +53,6 @@ func TestPrimaryAllocationLifecycle(t *testing.T) {
 					t.Fatalf("allocate %s: want server %s reused=%v, got %+v, %v", key, id, exists, res, err)
 				}
 			case "release":
-				// Release checks only the server state. A late retry after reuse
-				// can release a newer session, so model retries before reuse only.
-				if released[key] && states[id] == store.StateAllocated {
-					continue
-				}
 				err := a.Release(ctx, key)
 				if !exists {
 					if connect.CodeOf(err) != connect.CodeNotFound {

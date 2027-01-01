@@ -13,7 +13,8 @@ import (
 // GetAllocation fetches an Allocation by ID (idempotency-derived).
 func (s *Store) GetAllocation(ctx context.Context, allocID string) (*Allocation, error) {
 	out, err := s.db.GetItem(ctx, &dynamodb.GetItemInput{
-		TableName: s.table(tableAllocations),
+		ConsistentRead: aws.Bool(true),
+		TableName:      s.table(tableAllocations),
 		Key: map[string]types.AttributeValue{
 			"allocation_id": &types.AttributeValueMemberS{Value: allocID},
 		},
@@ -31,9 +32,9 @@ func (s *Store) GetAllocation(ctx context.Context, allocID string) (*Allocation,
 	return &a, nil
 }
 
-// ReleaseAllocation stamps released_at on an active allocation. Idempotent:
-// releasing an already-released allocation is a no-op.
-func (s *Store) ReleaseAllocation(ctx context.Context, allocID string) error {
+// ReleaseAllocation stamps released_at on an active allocation. It returns true
+// only for the writer that committed the stamp.
+func (s *Store) ReleaseAllocation(ctx context.Context, allocID string) (bool, error) {
 	_, err := s.db.UpdateItem(ctx, &dynamodb.UpdateItemInput{
 		TableName: s.table(tableAllocations),
 		Key: map[string]types.AttributeValue{
@@ -46,11 +47,9 @@ func (s *Store) ReleaseAllocation(ctx context.Context, allocID string) error {
 		},
 	})
 	if isConditionalCheckFailed(err) {
-		// Missing or already released: treat both as done. The state of
-		// record for reuse is the GameServer transition, not this stamp.
-		return nil
+		return false, nil
 	}
-	return err
+	return err == nil, err
 }
 
 // AddAllocation commits an additional Allocation record for a GameServer
@@ -134,7 +133,7 @@ func (s *Store) ReleaseActiveAllocationsForGameServer(ctx context.Context, gsID 
 			if err := attributevalue.UnmarshalMap(item, &a); err != nil {
 				return fmt.Errorf("unmarshal allocation: %w", err)
 			}
-			if err := s.ReleaseAllocation(ctx, a.ID); err != nil {
+			if _, err := s.ReleaseAllocation(ctx, a.ID); err != nil {
 				return err
 			}
 		}

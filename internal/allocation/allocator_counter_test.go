@@ -218,8 +218,10 @@ func TestReleaseAdditionalAllocationRestoresCounterAndNeverReadies(t *testing.T)
 		t.Fatalf("rooms count after allocate = %d, want 2 (1 reserved)", got.Count)
 	}
 
-	if err := a.Release(context.Background(), res.Allocation.ID); err != nil {
-		t.Fatal(err)
+	for range 2 {
+		if err := a.Release(context.Background(), res.Allocation.ID); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if got := fs.gameservers["gs-1"].State; got != store.StateAllocated {
 		t.Fatalf("state after releasing an additional allocation = %s, want Allocated (unchanged)", got)

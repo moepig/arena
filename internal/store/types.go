@@ -92,6 +92,8 @@ type GameServer struct {
 	Annotations  map[string]string `dynamodbav:"annotations,omitempty"`
 	ReadyAt      int64             `dynamodbav:"ready_at,omitempty"`
 	AllocatedAt  int64             `dynamodbav:"allocated_at,omitempty"`
+	// PrimaryAllocationID identifies the current claim across server reuse.
+	PrimaryAllocationID string `dynamodbav:"primary_allocation_id,omitempty"`
 	// ReservedUntil: when a Reserved server auto-returns to Ready (epoch
 	// seconds); 0 while Reserved means indefinite.
 	ReservedUntil int64 `dynamodbav:"reserved_until,omitempty"`

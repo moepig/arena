@@ -4,6 +4,7 @@ package integration
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sync"
 	"testing"
@@ -193,5 +194,27 @@ func TestReleaseReturnsServerToPool(t *testing.T) {
 	}
 	if res.GameServer.ID != "gs-rel" {
 		t.Fatalf("re-allocated %s, want gs-rel", res.GameServer.ID)
+	}
+
+	ctx := t.Context()
+	if err := a.Release(ctx, allocID); err != nil {
+		t.Fatal(err)
+	}
+	// Resume a delayed first writer after another retry completed the return.
+	old, err := st.GetAllocation(ctx, allocID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.ReturnPrimary(ctx, *old, true); !errors.Is(err, store.ErrConditionFailed) {
+		t.Fatalf("late writer: %v", err)
+	}
+	if _, err := a.Allocate(ctx, allocation.Request{AllocationID: allocation.AllocationID("match-rel-3"), FleetID: fleetID}); connect.CodeOf(err) != connect.CodeResourceExhausted {
+		t.Fatalf("expected exhaustion, got %v", err)
+	}
+	if err := a.Release(ctx, res.Allocation.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.Allocate(ctx, allocation.Request{AllocationID: allocation.AllocationID("match-rel-3"), FleetID: fleetID}); err != nil {
+		t.Fatal(err)
 	}
 }

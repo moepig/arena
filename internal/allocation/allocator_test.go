@@ -53,6 +53,7 @@ func (f *fakeStore) ClaimGameServer(_ context.Context, gsID string, alloc store.
 		return nil, fmt.Errorf("%w: allocation exists", store.ErrConditionFailed)
 	}
 	gs.State = store.StateAllocated
+	gs.PrimaryAllocationID = alloc.ID
 	gs.AllocatedAt = 12345
 	gs.Version++
 	if mutate != nil {
@@ -97,11 +98,23 @@ func (f *fakeStore) TransitionState(_ context.Context, gsID string, from, to sto
 	return &cp, nil
 }
 
-func (f *fakeStore) ReleaseAllocation(_ context.Context, id string) error {
+func (f *fakeStore) ReturnPrimary(ctx context.Context, alloc store.Allocation, first bool) (*store.GameServer, error) {
+	gs := f.gameservers[alloc.GameServerID]
+	if gs == nil {
+		return nil, store.ErrNotFound
+	}
+	if !gs.CanReturnPrimary(alloc.ID, first) {
+		return nil, store.ErrConditionFailed
+	}
+	return f.TransitionState(ctx, gs.ID, store.StateAllocated, store.StateReady, func(gs *store.GameServer) { gs.PrimaryAllocationID = "" })
+}
+
+func (f *fakeStore) ReleaseAllocation(_ context.Context, id string) (bool, error) {
 	if a, ok := f.allocations[id]; ok && a.ReleasedAt == 0 {
 		a.ReleasedAt = 99999
+		return true, nil
 	}
-	return nil
+	return false, nil
 }
 
 func (f *fakeStore) AddAllocation(_ context.Context, gsID string, alloc store.Allocation) (*store.Allocation, error) {
@@ -375,5 +388,58 @@ func TestReleaseUnknownAllocation(t *testing.T) {
 	err := a.Release(context.Background(), "nope")
 	if connect.CodeOf(err) != connect.CodeNotFound {
 		t.Fatalf("err = %v, want NOT_FOUND", err)
+	}
+}
+
+func TestReleaseAfterReallocation(t *testing.T) {
+	ctx := t.Context()
+	fs, fp := newFakeStore(), newFakePool()
+	fs.gameservers["gs"] = readyGS("gs", "fleet", nil)
+	fp.queues["fleet"] = []string{"gs"}
+	a := New(fs, fp, nil)
+	claim := func(key string) {
+		t.Helper()
+		res, err := a.Allocate(ctx, Request{FleetID: "fleet", AllocationID: key})
+		if err != nil || res.GameServer.ID != "gs" || res.Reused {
+			t.Fatalf("claim %s: %+v, %v", key, res, err)
+		}
+	}
+	claim("A")
+	if err := a.Release(ctx, "A"); err != nil {
+		t.Fatal(err)
+	}
+	claim("B")
+	if err := a.Release(ctx, "A"); err != nil {
+		t.Fatal(err)
+	}
+	if fs.gameservers["gs"].State != store.StateAllocated || fs.allocations["B"].ReleasedAt != 0 || len(fp.queues["fleet"]) != 0 {
+		t.Fatal("late release of A returned B's server to the pool")
+	}
+	if _, err := a.Allocate(ctx, Request{FleetID: "fleet", AllocationID: "C"}); connect.CodeOf(err) != connect.CodeResourceExhausted {
+		t.Fatalf("expected exhaustion, got %v", err)
+	}
+	if err := a.Release(ctx, "B"); err != nil {
+		t.Fatal(err)
+	}
+	claim("C")
+}
+
+func TestRetryReleaseAfterStamp(t *testing.T) {
+	ctx := t.Context()
+	fs, fp := newFakeStore(), newFakePool()
+	fs.gameservers["gs"] = readyGS("gs", "fleet", nil)
+	fp.queues["fleet"] = []string{"gs"}
+	a := New(fs, fp, nil)
+	if _, err := a.Allocate(ctx, Request{FleetID: "fleet", AllocationID: "A"}); err != nil {
+		t.Fatal(err)
+	}
+	if first, err := fs.ReleaseAllocation(ctx, "A"); err != nil || !first {
+		t.Fatalf("first stamp: %t, %v", first, err)
+	}
+	if err := a.Release(ctx, "A"); err != nil {
+		t.Fatal(err)
+	}
+	if queue := fp.queues["fleet"]; len(queue) != 1 || queue[0] != "gs" {
+		t.Fatalf("retry did not return server: %v", queue)
 	}
 }
