@@ -6,6 +6,14 @@
   "minimumReleaseAgeBehaviour": "timestamp-required",
   "packageRules": [
     {
+      "matchManagers": [
+        "gomod"
+      ],
+      "postUpdateOptions": [
+        "gomodTidy"
+      ]
+    },
+    {
       "matchDatasources": [
         "go",
         "nuget",
