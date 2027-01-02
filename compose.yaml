@@ -35,7 +35,7 @@ services:
       retries: 15
 
   valkey:
-    image: valkey/valkey:8.1
+    image: valkey/valkey:8.1@sha256:77155c89fcd7fd7a2c129f308630ca0807dc152b913897c7b03e5cfc29197dc0
     ports:
       - "16379:6379"
     healthcheck:
@@ -45,7 +45,7 @@ services:
       retries: 15
 
   floci:
-    image: floci/floci:latest
+    image: floci/floci:latest@sha256:092a38326ddcdee9f9c07bb1d192835951337ae7233e3c47c4e3939790a0bfea
     user: root
     ports:
       - "14566:4566"
