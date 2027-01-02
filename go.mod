@@ -3,7 +3,7 @@ module github.com/moepig/arena
 go 1.27.3
 
 require (
-	connectrpc.com/connect v1.19.2
+	connectrpc.com/connect v1.21.1
 	connectrpc.com/otelconnect v0.12.1
 	github.com/alicebob/miniredis/v2 v2.38.0
 	github.com/aws/aws-sdk-go-v2 v1.51.4
