@@ -19,7 +19,7 @@ require (
 	github.com/failsafe-go/failsafe-go v0.9.9
 	github.com/google/go-cmp v0.7.0
 	github.com/google/uuid v1.6.0
-	github.com/moby/moby/api v1.54.2
+	github.com/moby/moby/api v1.57.1
 	github.com/redis/go-redis/v9 v9.23.0
 	github.com/testcontainers/testcontainers-go v0.43.0
 	go.opentelemetry.io/otel v1.48.0
